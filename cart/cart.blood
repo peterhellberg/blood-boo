@@ -1,0 +1,23 @@
+/// Thin cart exports; the game itself lives in `blood-boo`.
+namespace cart
+
+@export("boot")
+pub fn boot() {
+    provide { vex.Env, boo.StateMem } {
+        provide { std.Unsafe } { boo.boot_impl() }
+    }
+}
+
+@export("update")
+pub fn update() {
+    provide { vex.Env, boo.StateMem } {
+        provide { std.Unsafe } { boo.update_impl() }
+    }
+}
+
+@export("cheat")
+pub fn cheat(cmd: i32, val: i32) -> i32 {
+    provide { boo.StateMem } {
+        provide { std.Unsafe } { boo.cheat_impl(cmd, val) }
+    }
+}
