@@ -1,0 +1,14 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "vex"
+      url: "https://github.com/peterhellberg/vex.git"
+      version: "0.6.5"
+      ref: "refs/tags/v0.6.5"
+      commit: "0522596416ea92117e78f3b6467b9eb45f7e81cc"
+      hash: "blake3:032d092b7deb4bd506e80a478ef961f0e297a2d86e2faa9887a33b58224832b9"
+      path: "blood"
+      allow_ffi: true
+    }
+  ]
+}

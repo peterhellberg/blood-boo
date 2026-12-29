@@ -1,0 +1,16 @@
+# Built cart and compiler artifacts
+*.wasm
+*.o
+*.a
+*.ll
+*.bc
+*.k2
+
+# vex headless framebuffer dumps
+*.rgba
+
+# Editor and OS files
+*.sw?
+*~
+.DS_Store
+Thumbs.db

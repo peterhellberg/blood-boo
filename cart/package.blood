@@ -1,0 +1,18 @@
+/// Cart root that links `blood-boo` into a vex wasm module. The `--allow-undefined`
+/// linker flag belongs to the root (wasm) package so native `blood test` in
+/// `blood-boo` keeps working.
+Package {
+    name: "cart"
+    deps: [
+        Dep { name: "blood-boo", allow_ffi: true }
+        Dep {
+            name: "vex"
+            source: .Git { url: "https://github.com/peterhellberg/vex.git", tag: "v0.6.5", version: "0.6.5", path: "blood" }
+            allow_ffi: true
+        }
+    ]
+    ffi: Ffi {
+        symbols: ["boot", "update", "cheat"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

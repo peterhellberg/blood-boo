@@ -1,0 +1,24 @@
+/// `blood-boo`: Blood port of vex-boo (a friendly ghost shepherd game).
+/// Persistent state lives in a static C buffer exposed through `StateMem` so
+/// vex's wasm3 host can call `boot()`/`update()` without mutable globals.
+Package {
+    name: "blood-boo"
+    deps: [
+        Dep {
+            name: "vex"
+            source: .Git { url: "https://github.com/peterhellberg/vex.git", tag: "v0.6.5", version: "0.6.5", path: "blood" }
+            allow_ffi: true
+        }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "boot", "update", "cheat", "boo_state_addr", "boo_text_mut_addr", "boo_text_cstr",
+            "cls", "pset", "rect", "rectb", "circ", "circb", "line", "tri", "trib",
+            "blit", "blitm", "text", "title", "btn", "btnp", "mx", "my", "mbtn",
+            "pal", "palreset", "tone"
+        ]
+        common: Link {
+            c_sources: ["state.c"]
+        }
+    }
+}
