@@ -36,8 +36,8 @@ The `vex` Blood bindings come from [`github:peterhellberg/vex@v0.6.5`](https://g
   - `palette.blood`, `random.blood`, `sound.blood`, `world.blood`, `entities.blood`, `main.blood` — game logic ported from `src/boo/*.zig`
   - `tests.blood` — pure logic tests
 - `cart/` — wasm root exporting `boot()`, `update()` and `cheat()`, carrying `--allow-undefined` so the vex `env` imports link while `game/` still passes native `blood test`
-- `.gitattributes` — maps `*.blood` to Zig for GitHub Linguist
+- `.gitattributes` — GitHub Linguist overrides for `*.blood` (Zig) and `package.lock` (JavaScript), excluded from language stats
 
 ## Port notes
 
-The rendering primitives, maze generation, ghost AI, palette interpolation and audio cues match the Zig original frame-for-frame; the `ff` layer maps the Firefly Zero API onto vex's `env` calls, using vex's built-in 8×8 font and four-channel tone synth.
+The rendering primitives, maze generation, ghost AI, palette interpolation and audio cues match the Zig original (verified byte-for-byte across sampled gameplay frames); the `ff` layer maps the Firefly Zero API onto vex's `env` calls, using vex's built-in 8×8 font, while `sound.blood` plays the cues on vex's four-channel tone synth.

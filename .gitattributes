@@ -1,4 +1,5 @@
 # Linguist doesn't know .blood yet; Zig is the closest grammar
 # (pub/priv, fn, let/const, struct/enum, @annotations, no semicolons).
-*.blood linguist-language=Zig linguist-detectable=false
-package.lock linguist-language=JavaScript linguist-detectable=false
+*.blood linguist-language=Zig -linguist-detectable
+# package.lock is a data literal, so JavaScript colors it better than Zig.
+package.lock linguist-language=JavaScript -linguist-detectable
