@@ -1,6 +1,6 @@
 /// Firefly Zero `ff` compatibility layer on top of the `vex` package.
 /// Keeps the vex-boo game code close to the original while using vex's
-/// built-in font, 8x8 text, d-pad input and 4-channel tone synth.
+/// built-in 8x8 font and d-pad input. Audio cues live in `sound.blood`.
 namespace ff
 
 pub const WIDTH: i32 = vex.WIDTH

@@ -1,4 +1,4 @@
-/// Camera, maze generation, world geometry, best scores and run transitions.
+/// Camera, maze generation, world geometry, session best-score updates and run transitions.
 namespace boo
 
 pub fn cam_center(mut s: State, point: ff.Point) {

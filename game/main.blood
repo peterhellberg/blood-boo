@@ -1,4 +1,5 @@
-/// vex-boo port: state machine, rendering and the `boot`/`update` cart exports.
+/// vex-boo port: state machine, rendering and the game entry points called by
+/// the `boot`, `update` and `cheat` exports in `cart/`.
 namespace boo
 
 pub fn released(s: State, button: i32) -> bool {
@@ -363,7 +364,7 @@ fn render_hud(s: State) needs { vex.Env, StateMem, std.Unsafe } {
     draw_str(night, ff.WIDTH - night.len().to_i32() * 8 - 4, 24, ff.Color.LightGray)
 }
 
-// ---- Cart exports -----------------------------------------------------------
+// ---- Entry points called by cart exports ------------------------------------
 
 pub fn boot_impl() needs { vex.Env, StateMem, std.Unsafe } {
     vex.title(c"Boo!")

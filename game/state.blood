@@ -1,5 +1,5 @@
 /// All mutable game state, shared between `boot()` and `update()` through a
-/// static C buffer, plus the NUL-terminated text scratch used for HUD strings.
+/// static C buffer, plus the NUL-terminated text scratch used by `draw_str`.
 namespace boo
 
 pub const CLEAR_FRAMES: u32 = 120
