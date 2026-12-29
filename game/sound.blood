@@ -1,0 +1,45 @@
+/// Audio cues: the same Firefly Zero events as short vex tone notes.
+namespace boo
+
+pub fn follow_sound(mut s: State) needs { vex.Env } {
+    let now = get_time(s) / 1000u64
+    if now < s.follow_gate_ms { return }
+    s.follow_gate_ms = now + 90u64
+    vex.play(vex.Note {
+        channel: 0, freq: 329, attack: 0, decay: 0, sustain: 3, release: 6,
+        volume: 30, peak: 0, mode: vex.TONE_MODE1, wave: vex.TONE_PULSE,
+        pan: 0, extra: 0, fm: false, fm_ratio: 2, fm_index: 64,
+    })
+}
+
+pub fn burial_sound() needs { vex.Env } {
+    vex.play(vex.Note {
+        channel: 1, freq: 220, attack: 0, decay: 0, sustain: 4, release: 20,
+        volume: 40, peak: 0, mode: vex.TONE_MODE0, wave: vex.TONE_TRI,
+        pan: 0, extra: 0, fm: false, fm_ratio: 2, fm_index: 64,
+    })
+}
+
+pub fn clear_sound() needs { vex.Env } {
+    let freqs: [i32; 4] = [262, 330, 392, 523]
+    for i in 0..4u32 {
+        vex.play(vex.Note {
+            channel: i.to_i32(), freq: freqs[i], attack: 3, decay: 2, sustain: 6,
+            release: 18, volume: 12, peak: 0, mode: vex.TONE_MODE0, wave: vex.TONE_TRI,
+            pan: 0, extra: 0, fm: false, fm_ratio: 2, fm_index: 64,
+        })
+    }
+}
+
+pub fn dawn_sound() needs { vex.Env } {
+    vex.play(vex.Note {
+        channel: 0, freq: 220, attack: 0, decay: 0, sustain: 20, release: 30,
+        volume: 35, peak: 0, mode: vex.TONE_MODE0, wave: vex.TONE_TRI,
+        pan: 0, extra: 0, fm: false, fm_ratio: 2, fm_index: 64,
+    })
+    vex.play(vex.Note {
+        channel: 1, freq: 165, attack: 0, decay: 0, sustain: 24, release: 30,
+        volume: 30, peak: 0, mode: vex.TONE_MODE0, wave: vex.TONE_TRI,
+        pan: 0, extra: 0, fm: false, fm_ratio: 2, fm_index: 64,
+    })
+}

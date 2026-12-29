@@ -1,0 +1,53 @@
+/// Interpolates the SWEETIE-16 palette from night to dawn over six steps.
+namespace boo
+
+pub const NIGHT: ff.Palette = ff.Palette {
+    black: 0x1A1A1D, dark_gray: 0x4A4E5A, gray: 0x8C8E96, light_gray: 0xCDCFC8,
+    white: 0xF2EFE0, dark_blue: 0x24356E, blue: 0x4066D6, light_blue: 0x7FC4EA,
+    orange: 0xF79E1D, yellow: 0xFFD075, dark_green: 0x2E7D4F, green: 0x43B364,
+    light_green: 0xA9EE6C, cyan: 0x5BC9D6, red: 0xD85555, purple: 0x9C5BB5,
+}
+
+pub const DAWN: ff.Palette = ff.Palette {
+    black: 0x42202E, dark_gray: 0x6B4A52, gray: 0x9E7B72, light_gray: 0xE3BDA4,
+    white: 0xFFF3D9, dark_blue: 0x3E3A5C, blue: 0x6E6FA8, light_blue: 0xA9C7DD,
+    cyan: 0x8FC5BC, orange: 0xE8913F, red: 0xC4554E, dark_green: 0xB06A3A,
+    yellow: 0xF5D98C, green: 0x7B9955, light_green: 0xB8CE7E, purple: 0x9A6FA5,
+}
+
+pub fn lerpHex(a: u32, b: u32, t_q: u32) -> u32 {
+    let r = channel((a >> 16u32) & 0xFFu32, (b >> 16u32) & 0xFFu32, t_q)
+    let g = channel((a >> 8u32) & 0xFFu32, (b >> 8u32) & 0xFFu32, t_q)
+    let bl = channel(a & 0xFFu32, b & 0xFFu32, t_q)
+    (r << 16u32) | (g << 8u32) | bl
+}
+
+priv fn channel(ca: u32, cb: u32, t_q: u32) -> u32 {
+    (ca * (255u32 - t_q) + cb * t_q + 127u32) / 255u32
+}
+
+pub fn apply(mut s: State, step: u32) needs { vex.Env } {
+    let t_raw = step.to_f32() / 5.0
+    let t = t_raw * t_raw * (3.0 - 2.0 * t_raw)
+    let t_q = (t * 255.0 + 0.5).to_u32()
+    let p = ff.Palette {
+        black: lerpHex(NIGHT.black, DAWN.black, t_q),
+        purple: lerpHex(NIGHT.purple, DAWN.purple, t_q),
+        red: lerpHex(NIGHT.red, DAWN.red, t_q),
+        orange: lerpHex(NIGHT.orange, DAWN.orange, t_q),
+        yellow: lerpHex(NIGHT.yellow, DAWN.yellow, t_q),
+        light_green: lerpHex(NIGHT.light_green, DAWN.light_green, t_q),
+        green: lerpHex(NIGHT.green, DAWN.green, t_q),
+        dark_green: lerpHex(NIGHT.dark_green, DAWN.dark_green, t_q),
+        dark_blue: lerpHex(NIGHT.dark_blue, DAWN.dark_blue, t_q),
+        blue: lerpHex(NIGHT.blue, DAWN.blue, t_q),
+        light_blue: lerpHex(NIGHT.light_blue, DAWN.light_blue, t_q),
+        cyan: lerpHex(NIGHT.cyan, DAWN.cyan, t_q),
+        white: lerpHex(NIGHT.white, DAWN.white, t_q),
+        light_gray: lerpHex(NIGHT.light_gray, DAWN.light_gray, t_q),
+        gray: lerpHex(NIGHT.gray, DAWN.gray, t_q),
+        dark_gray: lerpHex(NIGHT.dark_gray, DAWN.dark_gray, t_q),
+    }
+    ff.palette_set(p)
+    s.dawn_step = std.num.min(step, 5u32)
+}

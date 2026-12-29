@@ -1,0 +1,33 @@
+/// Xorshift PRNG and uniform helpers, state stored in `s.rng_state`.
+namespace boo
+
+pub fn set_seed(mut s: State, seed: u32) {
+    s.rng_state = if seed == 0u32 { 1u32 } else { seed }
+}
+
+pub fn get_random(mut s: State) -> u32 {
+    let x = s.rng_state
+    let a = x ^ (x << 13u32)
+    let b = a ^ (a >> 17u32)
+    let c = b ^ (b << 5u32)
+    s.rng_state = c
+    c
+}
+
+/// Uniform value in [0, d) using Lemire multiply-shift on 31 random bits.
+pub fn random_mod(mut s: State, d: u32) -> u32 {
+    let r: u64 = (get_random(mut s) & 0x7FFF_FFFFu32).to_u64()
+    (r * d.to_u64() >> 31u64).to_u32()
+}
+
+/// Uniform random point inside `space` from one RNG draw.
+pub fn random_pos(mut s: State, space: ff.Rect) -> ff.Point {
+    let r = get_random(mut s)
+    let x = (r & 0xFFFFu32) % space.size.width.to_u32()
+    let y = (r >> 16u32) % space.size.height.to_u32()
+    ff.Point { x: x.to_i32(), y: y.to_i32() }
+}
+
+pub fn random_star_color(mut s: State) -> i32 {
+    if (get_random(mut s) & 1u32) == 0u32 { ff.Color.LightGray } else { ff.Color.DarkGray }
+}

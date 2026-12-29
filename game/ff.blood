@@ -1,0 +1,318 @@
+/// Firefly Zero `ff` compatibility layer on top of the `vex` package.
+/// Keeps the vex-boo game code close to the original while using vex's
+/// built-in font, 8x8 text, d-pad input and 4-channel tone synth.
+namespace ff
+
+pub const WIDTH: i32 = vex.WIDTH
+pub const HEIGHT: i32 = vex.HEIGHT
+pub const PI: f32 = 3.14159265358979323846
+pub const TAU: f32 = 6.28318530717958647692
+
+pub const Color.None: i32 = 0
+pub const Color.Black: i32 = 1
+pub const Color.Purple: i32 = 2
+pub const Color.Red: i32 = 3
+pub const Color.Orange: i32 = 4
+pub const Color.Yellow: i32 = 5
+pub const Color.LightGreen: i32 = 6
+pub const Color.Green: i32 = 7
+pub const Color.DarkGreen: i32 = 8
+pub const Color.DarkBlue: i32 = 9
+pub const Color.Blue: i32 = 10
+pub const Color.LightBlue: i32 = 11
+pub const Color.Cyan: i32 = 12
+pub const Color.White: i32 = 13
+pub const Color.LightGray: i32 = 14
+pub const Color.Gray: i32 = 15
+pub const Color.DarkGray: i32 = 16
+
+@repr(C) @derive(Copy, Eq)
+pub struct Point { x: i32, y: i32 }
+
+@repr(C) @derive(Copy, Eq)
+pub struct Size { width: i32, height: i32 }
+
+@repr(C) @derive(Copy, Eq)
+pub struct Rect { point: Point, size: Size }
+
+@repr(C) @derive(Copy)
+pub struct Style {
+    fill_color: i32
+    stroke_color: i32
+    stroke_width: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct LineStyle {
+    color: i32
+    width: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct Pad { x: i32, y: i32 }
+
+@repr(C) @derive(Copy)
+pub struct Buttons {
+    s: bool
+    e: bool
+    w: bool
+    n: bool
+    menu: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct Palette {
+    black: u32 = 0x1A1C2C
+    purple: u32 = 0x5D275D
+    red: u32 = 0xB13E53
+    orange: u32 = 0xEF7D57
+    yellow: u32 = 0xFFCD75
+    light_green: u32 = 0xA7F070
+    green: u32 = 0x38B764
+    dark_green: u32 = 0x257179
+    dark_blue: u32 = 0x29366F
+    blue: u32 = 0x3B5DC9
+    light_blue: u32 = 0x41A6F6
+    cyan: u32 = 0x73EFF7
+    white: u32 = 0xF4F4F4
+    light_gray: u32 = 0x94B0C2
+    gray: u32 = 0x566C86
+    dark_gray: u32 = 0x333C57
+}
+
+pub fn p_min() -> Point { Point { x: 0, y: 0 } }
+pub fn p_max() -> Point { Point { x: WIDTH, y: HEIGHT } }
+pub fn p_center() -> Point { Point { x: WIDTH / 2, y: HEIGHT / 2 } }
+
+pub fn p_add(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y } }
+pub fn p_sub(a: Point, b: Point) -> Point { Point { x: a.x - b.x, y: a.y - b.y } }
+pub fn p_mul(a: Point, b: Point) -> Point { Point { x: a.x * b.x, y: a.y * b.y } }
+pub fn p_eql(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y }
+pub fn p_dot(a: Point, b: Point) -> f32 { (a.x * b.x + a.y * b.y).to_f32() }
+pub fn p_len(a: Point) -> f32 { std.f32.sqrt(p_dot(a, a)) }
+
+pub fn from_vec(x: f32, y: f32) -> Point {
+    Point { x: x.to_i32(), y: y.to_i32() }
+}
+
+pub fn p_vec(a: Point) -> (f32, f32) { (a.x.to_f32(), a.y.to_f32()) }
+
+pub fn p_lerp(a: Point, b: Point, t: f32) -> Point {
+    from_vec(
+        std.f32.lerp(a.x.to_f32(), b.x.to_f32(), t),
+        std.f32.lerp(a.y.to_f32(), b.y.to_f32(), t),
+    )
+}
+
+pub fn p_scale(a: Point, k: f32) -> Point {
+    from_vec(a.x.to_f32() * k, a.y.to_f32() * k)
+}
+
+pub fn p_rect(p: Point, s: Size) -> Rect { Rect { point: p, size: s } }
+
+pub fn r_min(r: Rect) -> Point { r.point }
+pub fn r_max(r: Rect) -> Point { p_add(r.point, Point { x: r.size.width, y: r.size.height }) }
+
+pub fn r_contains(r: Rect, p: Point) -> bool {
+    let tl = r_min(r)
+    let br = r_max(r)
+    p.x >= tl.x && p.x <= br.x && p.y >= tl.y && p.y <= br.y
+}
+
+pub fn vex_index(c: i32) -> i32 { c - 1 }
+
+pub fn palette_set(p: Palette) needs { vex.Env } {
+    vex.pal(0, p.black.to_i32())
+    vex.pal(1, p.purple.to_i32())
+    vex.pal(2, p.red.to_i32())
+    vex.pal(3, p.orange.to_i32())
+    vex.pal(4, p.yellow.to_i32())
+    vex.pal(5, p.light_green.to_i32())
+    vex.pal(6, p.green.to_i32())
+    vex.pal(7, p.dark_green.to_i32())
+    vex.pal(8, p.dark_blue.to_i32())
+    vex.pal(9, p.blue.to_i32())
+    vex.pal(10, p.light_blue.to_i32())
+    vex.pal(11, p.cyan.to_i32())
+    vex.pal(12, p.white.to_i32())
+    vex.pal(13, p.light_gray.to_i32())
+    vex.pal(14, p.gray.to_i32())
+    vex.pal(15, p.dark_gray.to_i32())
+}
+
+pub fn set_color_hex(c: i32, hex: u32) needs { vex.Env } {
+    let i = vex_index(c)
+    if i >= 0 && i <= 15 { vex.pal(i, hex.to_i32()) }
+}
+
+pub fn clear_screen(c: i32) needs { vex.Env } {
+    let i = vex_index(c)
+    vex.cls(if i < 0 { 0 } else { i })
+}
+
+pub fn draw_point(p: Point, c: i32) needs { vex.Env } {
+    let i = vex_index(c)
+    if i >= 0 { vex.pset(p.x, p.y, i) }
+}
+
+pub fn draw_line(a: Point, b: Point, s: LineStyle) needs { vex.Env } {
+    let i = vex_index(s.color)
+    if i >= 0 { vex.line(a.x, a.y, b.x, b.y, i) }
+}
+
+pub fn draw_text(cstr: std.ffi.CStr, x: i32, y: i32, c: i32) needs { vex.Env } {
+    let i = vex_index(c)
+    if i >= 0 { vex.text(cstr, x, y, i) }
+}
+
+/// Clip a rectangle to the framebuffer (the host mis-clips rects starting
+/// off-screen with a width larger than the screen).
+pub fn fill_rect(x: i32, y: i32, w: i32, h: i32, color: i32) needs { vex.Env } {
+    if w <= 0 || h <= 0 || color < 0 { return }
+    let x0 = std.num.max(0, x)
+    let y0 = std.num.max(0, y)
+    let x1 = std.num.min(WIDTH, x + w)
+    let y1 = std.num.min(HEIGHT, y + h)
+    if x1 <= x0 || y1 <= y0 { return }
+    vex.rect(x0, y0, x1 - x0, y1 - y0, color)
+}
+
+pub fn stroke_rect(p: Point, b: Size, color: i32, thickness: i32) needs { vex.Env } {
+    loop (i: i32 = 0) {
+        if i >= thickness { break }
+        let x = p.x + i
+        let y = p.y + i
+        let w = b.width - i * 2
+        let h = b.height - i * 2
+        if w <= 0 || h <= 0 { break }
+        fill_rect(x, y, w, 1, color)
+        fill_rect(x, y + h - 1, w, 1, color)
+        fill_rect(x, y, 1, h, color)
+        fill_rect(x + w - 1, y, 1, h, color)
+        continue(i + 1)
+    }
+}
+
+pub fn draw_rect(p: Point, b: Size, s: Style) needs { vex.Env } {
+    let fi = vex_index(s.fill_color)
+    if fi >= 0 { fill_rect(p.x, p.y, b.width, b.height, fi) }
+    let si = vex_index(s.stroke_color)
+    if si >= 0 && s.stroke_width > 0 { stroke_rect(p, b, si, s.stroke_width) }
+}
+
+pub fn draw_triangle(a: Point, b: Point, c: Point, s: Style) needs { vex.Env } {
+    let fi = vex_index(s.fill_color)
+    if fi >= 0 { vex.tri(a.x, a.y, b.x, b.y, c.x, c.y, fi) }
+    let si = vex_index(s.stroke_color)
+    if si >= 0 && s.stroke_width > 0 { vex.trib(a.x, a.y, b.x, b.y, c.x, c.y, si) }
+}
+
+pub fn rounded_fill(x: i32, y: i32, w: i32, h: i32, cw: i32, ch: i32, color: i32) needs { vex.Env } {
+    if w <= 0 || h <= 0 || color < 0 { return }
+    let rx = std.num.min(std.num.max(0, cw), w / 2)
+    let ry = std.num.min(std.num.max(0, ch), h / 2)
+    loop (row: i32 = 0) {
+        if row >= h { break }
+        let inset: i32 = 0
+        if row < ry && ry > 0 {
+            let t = (ry - row).to_f32() / ry.to_f32()
+            inset = rx - (rx.to_f32() * std.f32.sqrt(std.f32.max(0.0, 1.0 - t * t))).to_i32()
+        } else if row >= h - ry && ry > 0 {
+            let t = (row - (h - ry - 1)).to_f32() / ry.to_f32()
+            inset = rx - (rx.to_f32() * std.f32.sqrt(std.f32.max(0.0, 1.0 - t * t))).to_i32()
+        }
+        fill_rect(x + inset, y + row, w - inset * 2, 1, color)
+        continue(row + 1)
+    }
+}
+
+pub fn draw_rounded_rect(p: Point, b: Size, corner: Size, s: Style) needs { vex.Env } {
+    let fi = vex_index(s.fill_color)
+    let si = vex_index(s.stroke_color)
+    let sw = if si >= 0 { std.num.max(0, s.stroke_width) } else { 0 }
+    if si >= 0 && sw > 0 {
+        rounded_fill(p.x, p.y, b.width, b.height, corner.width, corner.height, si)
+        if fi >= 0 {
+            rounded_fill(
+                p.x + sw, p.y + sw, b.width - sw * 2, b.height - sw * 2,
+                std.num.max(0, corner.width - sw), std.num.max(0, corner.height - sw), fi,
+            )
+        }
+    } else if fi >= 0 {
+        rounded_fill(p.x, p.y, b.width, b.height, corner.width, corner.height, fi)
+    }
+}
+
+pub fn circle_fill(x: i32, y: i32, d: i32, color: i32) needs { vex.Env } {
+    let r = d / 2
+    let cx = x + r
+    let cy = y + r
+    if d % 2 != 0 {
+        vex.circ(cx, cy, r, color)
+        return
+    }
+    loop (dy: i32 = -r) {
+        if dy >= r { break }
+        let yc = dy.to_f32() + 0.5
+        let inner = r.to_f32() * r.to_f32() - yc * yc
+        let half = std.f32.sqrt(std.f32.max(0.0, inner))
+        let x0 = std.f32.ceil(-half - 0.5).to_i32()
+        let x1 = std.f32.floor(half - 0.5).to_i32()
+        if color >= 0 { fill_rect(cx + x0, cy + dy, x1 - x0 + 1, 1, color) }
+        continue(dy + 1)
+    }
+}
+
+pub fn draw_circle(p: Point, d: i32, s: Style) needs { vex.Env } {
+    if d <= 0 { return }
+    let fi = vex_index(s.fill_color)
+    let si = vex_index(s.stroke_color)
+    let sw = if si >= 0 { std.num.max(0, s.stroke_width) } else { 0 }
+    if si >= 0 && sw > 0 {
+        circle_fill(p.x, p.y, d, si)
+        if fi >= 0 && d - sw * 2 > 0 { circle_fill(p.x + sw, p.y + sw, d - sw * 2, fi) }
+    } else if fi >= 0 {
+        circle_fill(p.x, p.y, d, fi)
+    }
+}
+
+pub fn draw_ellipse(p: Point, b: Size, s: Style) needs { vex.Env } {
+    let fi = vex_index(s.fill_color)
+    if fi < 0 { return }
+    let rx = b.width / 2
+    let ry = b.height / 2
+    let cx = p.x + rx
+    let cy = p.y + ry
+    let odd_w = b.width % 2 != 0
+    let odd_h = b.height % 2 != 0
+    let last_dy = if odd_h { ry } else { ry - 1 }
+    loop (dy: i32 = -ry) {
+        if dy > last_dy { break }
+        let t = if ry == 0 { 0.0 } else { dy.to_f32() / ry.to_f32() }
+        let span = rx.to_f32() * std.f32.sqrt(std.f32.max(0.0, 1.0 - t * t))
+        let half = span.to_i32()
+        let row_w = if odd_w { half * 2 + 1 } else { half * 2 }
+        fill_rect(cx - half, cy + dy, row_w, 1, fi)
+        continue(dy + 1)
+    }
+}
+
+pub fn read_pad() -> Pad needs { vex.Env } {
+    let x: i32 = 0
+    let y: i32 = 0
+    if vex.down(vex.LEFT) { x -= 1000 }
+    if vex.down(vex.RIGHT) { x += 1000 }
+    if vex.down(vex.UP) { y += 1000 }
+    if vex.down(vex.DOWN) { y -= 1000 }
+    Pad { x, y }
+}
+
+pub fn read_buttons() -> Buttons needs { vex.Env } {
+    Buttons {
+        s: false,
+        e: vex.down(vex.Z),
+        w: false,
+        n: vex.down(vex.X),
+        menu: false,
+    }
+}

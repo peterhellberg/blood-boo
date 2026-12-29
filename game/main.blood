@@ -1,0 +1,411 @@
+/// vex-boo port: state machine, rendering and the `boot`/`update` cart exports.
+namespace boo
+
+pub fn released(s: State, button: i32) -> bool {
+    let now = if button == 0 { s.btn.s } else if button == 1 { s.btn.e }
+        else if button == 2 { s.btn.w } else if button == 3 { s.btn.n } else { s.btn.menu }
+    let prev = if button == 0 { s.old.s } else if button == 1 { s.old.e }
+        else if button == 2 { s.old.w } else if button == 3 { s.old.n } else { s.old.menu }
+    !now && prev
+}
+
+fn state_name(kind: i32) -> str {
+    if kind == StateKind.Menu { "Menu" }
+    else if kind == StateKind.Init { "Init" }
+    else if kind == StateKind.Game { "Game" }
+    else if kind == StateKind.Clear { "Clear" }
+    else { "Over" }
+}
+
+pub fn state_update(mut s: State) needs { vex.Env } {
+    tick(mut s)
+    s.old = s.btn
+    s.btn = ff.read_buttons()
+    s.pad = ff.read_pad()
+    update_remaining(mut s)
+
+    if s.cheats.jump_to_game {
+        s.cheats.jump_to_game = false
+        start_run(mut s)
+    }
+
+    if s.kind == StateKind.Menu {
+        menu_update(mut s)
+    } else if s.kind == StateKind.Init {
+        init_level(mut s)
+    } else if s.kind == StateKind.Game {
+        game_update(mut s)
+    } else if s.kind == StateKind.Clear {
+        clear_update(mut s)
+    } else {
+        over_update(mut s)
+    }
+}
+
+fn menu_update(mut s: State) needs { vex.Env } {
+    if s.frame % 14u32 == 0u32 { s.menu_blink = !s.menu_blink }
+    if released(s, 1) { start_run(mut s) }
+    if s.cheats.state_flip && released(s, 0) { enter_over(mut s) }
+}
+
+fn game_update(mut s: State) needs { vex.Env } {
+    burial_update(mut s)
+    player_update(mut s)
+    cam_center(mut s, s.player.pos)
+    cam_clamp(mut s)
+
+    loop (i: u32 = 0u32) {
+        if i >= s.ghost_count { break }
+        ghost_update(mut s, i)
+        continue(i + 1u32)
+    }
+    separate_ghosts(mut s)
+    bury_ghosts(mut s)
+
+    let step = dawn_step(s)
+    if step != s.dawn_step { apply(mut s, step) }
+
+    if all_buried(s) { enter_clear(mut s); return }
+    if s.remaining_ms == 0u64 { enter_over(mut s); return }
+
+    if s.cheats.state_flip {
+        if released(s, 3) {
+            apply(mut s, 0u32)
+            s.kind = StateKind.Menu
+        }
+        if released(s, 0) { enter_over(mut s) }
+    }
+}
+
+fn clear_update(mut s: State) {
+    burial_update(mut s)
+    if s.clear_frames > 0u32 { s.clear_frames -= 1u32 }
+    if s.clear_frames == 0u32 {
+        s.level += 1u32
+        s.kind = StateKind.Init
+    }
+}
+
+fn over_update(mut s: State) needs { vex.Env } {
+    if released(s, 1) { start_run(mut s) }
+    if released(s, 3) {
+        apply(mut s, 0u32)
+        s.kind = StateKind.Menu
+    }
+}
+
+// ---- Rendering ---------------------------------------------------------------
+
+pub fn text_centered(t: str, cx: i32, y: i32, c: i32) needs { vex.Env, StateMem, std.Unsafe } {
+    draw_str(t, cx - t.len().to_i32() * 4, y, c)
+}
+
+fn cpanel(x: i32, y: i32, w: i32, h: i32, st: ff.Style) needs { vex.Env } {
+    ff.draw_rounded_rect(ff.Point { x, y }, ff.Size { width: w, height: h },
+        ff.Size { width: 6, height: 6 }, st)
+}
+
+fn panel(x: i32, y: i32, w: i32, h: i32) needs { vex.Env } {
+    cpanel(x, y, w, h, ff.Style {
+        fill_color: ff.Color.Black, stroke_color: ff.Color.Gray, stroke_width: 1,
+    })
+}
+
+fn text_block_centered(lines: [str; 3], colors: [i32; 3], cx: i32, band_y: i32, band_h: i32, pitch: i32, n: u32) needs { vex.Env, StateMem, std.Unsafe } {
+    let block_h = (n.to_i32() - 1) * pitch + 8
+    let y = band_y + (band_h - block_h) / 2
+    loop (i: u32 = 0u32) {
+        if i >= n { break }
+        text_centered(lines[i], cx, y + i.to_i32() * pitch, colors[i])
+        continue(i + 1u32)
+    }
+}
+
+fn menu_render(s: State) needs { vex.Env, StateMem, std.Unsafe } {
+    render_stars(s)
+    cpanel(75, 26, 170, 42, ff.Style { fill_color: ff.Color.Black, stroke_color: ff.Color.None, stroke_width: 0 })
+    cpanel(25, 76, 270, 54, ff.Style { fill_color: ff.Color.None, stroke_color: ff.Color.DarkBlue, stroke_width: 2 })
+
+    let title_col = if s.menu_blink { ff.Color.Orange } else { ff.Color.Yellow }
+    text_block_centered(["Boo!", "", ""], [title_col, 0, 0], 161, 23, 42, 14, 1u32)
+    let sub_col = if s.menu_blink { ff.Color.Yellow } else { ff.Color.Orange }
+    text_block_centered(["Boo!", "A FRIENDLY GHOST SHEPHERD", ""], [sub_col, ff.Color.LightGray, 0], 160, 30, 42, 14, 2u32)
+    text_block_centered([
+        "MOVE WITH THE ARROW KEYS", "GET CLOSE TO MAKE GHOSTS FOLLOW",
+        "LEAD THEM TO THEIR MATCHING GRAVE",
+    ], [ff.Color.Blue, ff.Color.Cyan, ff.Color.LightBlue], 160, 84, 44, 14, 3u32)
+
+    let prompt_col = if s.menu_blink { ff.Color.White } else { ff.Color.LightGray }
+    let dim_col = if s.menu_blink { ff.Color.LightGray } else { ff.Color.Gray }
+    text_block_centered(["PRESS (Z) TO START GAME!", "", ""], [prompt_col, 0, 0], 160, 122, 38, 12, 1u32)
+    text_centered("PRESS (Z) TO START GAME!", 161, 137, dim_col)
+}
+
+fn clear_render(s: State) needs { vex.Env, StateMem, std.Unsafe } {
+    render_world(s, true)
+    render_hud(s)
+    panel(100, 56, 120, 46)
+    text_centered("NIGHT CLEARED", 160, 70, ff.Color.White)
+    text_centered(push_i64("+", s.clear_bonus.to_i64()), 160, 90, ff.Color.Yellow)
+}
+
+fn over_render(s: State) needs { vex.Env, StateMem, std.Unsafe } {
+    render_world(s, false)
+    panel(50, 26, 220, 118)
+    text_centered("DAWN", 160, 41, ff.Color.White)
+    text_centered("THE NIGHT IS OVER", 160, 61, ff.Color.LightGray)
+    text_centered(push_i64("SCORE ", s.run_score.to_i64()), 160, 81, ff.Color.Yellow)
+    let best = cat(push_i64("BEST ", s.best_score.to_i64()), " N")
+    text_centered(push_u64(best, s.best_level.to_u64()), 160, 93, ff.Color.LightGray)
+    let souls = push_u64("SOULS ", s.best_total_buried.to_u64())
+    if s.best_time_s > 0u32 {
+        let t = s.best_time_s.to_u64()
+        let line = push_padded2(push_u64(cat(souls, " FASTEST "), t / 60u64), t % 60u64)
+        text_centered(line, 160, 105, ff.Color.Cyan)
+    } else {
+        text_centered(souls, 160, 105, ff.Color.Cyan)
+    }
+    text_centered("PRESS (Z) TO PLAY AGAIN!", 160, 118, ff.Color.White)
+    text_centered("(X) FOR MENU", 160, 130, ff.Color.LightGray)
+}
+
+pub fn state_render(s: State) needs { vex.Env, StateMem, std.Unsafe } {
+    ff.clear_screen(ff.Color.Black)
+    if s.kind == StateKind.Menu {
+        menu_render(s)
+    } else if s.kind == StateKind.Game || s.kind == StateKind.Init {
+        if s.kind == StateKind.Game {
+            render_world(s, true)
+            render_hud(s)
+        }
+    } else if s.kind == StateKind.Clear {
+        clear_render(s)
+    } else {
+        over_render(s)
+    }
+    if s.cheats.state_name { draw_str(state_name(s.kind), 4, 21, ff.Color.Orange) }
+}
+
+fn render_stars(s: State) needs { vex.Env } {
+    let step = s.dawn_step
+    loop (i: u32 = 0u32) {
+        if i >= NUM_STARS { break }
+        if (i + step) % 6u32 < step { continue(i + 1u32) }
+        star_render(s, i)
+        continue(i + 1u32)
+    }
+}
+
+/// Draw brick mortar lines into a `long` x `cross` rect (`horizontal` picks direction).
+fn draw_brick_pattern(px: i32, py: i32, w: i32, h: i32, horizontal: bool) needs { vex.Env } {
+    let brick_len: i32 = 16
+    let row_h: i32 = 8
+    let long = if horizontal { w } else { h }
+    let cross = if horizontal { h } else { w }
+    let rows = (cross + row_h - 1) / row_h
+    loop (row_index: i32 = 0) {
+        if row_index >= rows { break }
+        let row = row_index * row_h
+        let row_end = std.num.min(row + row_h, cross) - 1
+        if row > 0 {
+            if horizontal {
+                ff.draw_line(ff.Point { x: px, y: py + row }, ff.Point { x: px + long - 1, y: py + row },
+                    ff.LineStyle { color: ff.Color.Gray, width: 1 })
+            } else {
+                ff.draw_line(ff.Point { x: px + row, y: py }, ff.Point { x: px + row, y: py + long - 1 },
+                    ff.LineStyle { color: ff.Color.Gray, width: 1 })
+            }
+        }
+        let stagger = if row_index % 2 == 1 { brick_len / 2 } else { 0 }
+        loop (joint: i32 = stagger) {
+            if joint >= long { break }
+            if joint > 0 {
+                if horizontal {
+                    ff.draw_line(ff.Point { x: px + joint, y: py + row }, ff.Point { x: px + joint, y: py + row_end },
+                        ff.LineStyle { color: ff.Color.Gray, width: 1 })
+                } else {
+                    ff.draw_line(ff.Point { x: px + row, y: py + joint }, ff.Point { x: px + row_end, y: py + joint },
+                        ff.LineStyle { color: ff.Color.Gray, width: 1 })
+                }
+            }
+            continue(joint + brick_len)
+        }
+        continue(row_index + 1)
+    }
+}
+
+fn render_walls(s: State) needs { vex.Env } {
+    loop (i: u32 = 0u32) {
+        if i >= s.wall_count { break }
+        let w = s.walls[i]
+        if cam_intersects(s, w) {
+            let p = cam_screen(s, w.point)
+            ff.draw_rect(p, w.size, ff.Style {
+                fill_color: ff.Color.DarkGray, stroke_color: ff.Color.None, stroke_width: 0,
+            })
+            let right = p.x + w.size.width - 1
+            let bottom = p.y + w.size.height - 1
+            ff.draw_line(p, ff.Point { x: right, y: p.y }, ff.LineStyle { color: ff.Color.Gray, width: 1 })
+            ff.draw_line(p, ff.Point { x: p.x, y: bottom }, ff.LineStyle { color: ff.Color.Gray, width: 1 })
+            ff.draw_line(ff.Point { x: p.x, y: bottom }, ff.Point { x: right, y: bottom }, ff.LineStyle { color: ff.Color.Black, width: 1 })
+            ff.draw_line(ff.Point { x: right, y: p.y }, ff.Point { x: right, y: bottom }, ff.LineStyle { color: ff.Color.Black, width: 1 })
+            let bx = p.x + 1
+            let by = p.y + 1
+            let bw = w.size.width - 2
+            let bh = w.size.height - 2
+            if bw > 0 && bh > 0 {
+                draw_brick_pattern(bx, by, bw, bh, w.size.width >= w.size.height)
+            }
+        }
+        continue(i + 1u32)
+    }
+}
+
+fn render_sun_and_hills(s: State) needs { vex.Env } {
+    let cp = s.cam.point
+    if cp.y + ff.HEIGHT <= SCENE_TOP { return }
+    let p = dawn_progress(s)
+    let by = HORIZON.to_f32() + 44.0
+    let ey = HORIZON.to_f32() - 72.0
+    let cx: i32 = SPACE.size.width / 2
+    let cy = (by - p * (by - ey)).to_i32()
+    let sx = cx - cp.x
+    let sy = cy - cp.y
+    let visible = sx + SUN_REACH > 0 && sx - SUN_REACH < SPACE.size.width &&
+        sy + SUN_REACH > 0 && sy - SUN_REACH < SPACE.size.height
+
+    if visible {
+        let spin = s.frame.to_f32() * 0.004
+        let spin_c = std.f32.cos(spin)
+        let spin_s = std.f32.sin(spin)
+        let grow = 1.0 + p
+        let lr = 20.0 + 18.0 * grow
+        let sr = 20.0 + 8.0 * grow
+        loop (i: u32 = 0u32) {
+            if i >= 12u32 { break }
+            let a = ff.TAU / 12.0 * i.to_f32()
+            let d0 = std.f32.cos(a)
+            let d1 = std.f32.sin(a)
+            let dx = d0 * spin_c - d1 * spin_s
+            let dy = d0 * spin_s + d1 * spin_c
+            let outer = if i % 2u32 == 0u32 { lr } else { sr }
+            ff.draw_line(
+                ff.Point { x: sx + (dx * 20.0).to_i32(), y: sy + (dy * 20.0).to_i32() },
+                ff.Point { x: sx + (dx * outer).to_i32(), y: sy + (dy * outer).to_i32() },
+                ff.LineStyle { color: ff.Color.Orange, width: 1 },
+            )
+            continue(i + 1u32)
+        }
+        circle_draw_centered(ff.Point { x: sx, y: sy }, 36, ff.Style {
+            fill_color: ff.Color.Orange, stroke_color: ff.Color.Yellow, stroke_width: 1,
+        })
+        circle_draw_centered(ff.Point { x: sx, y: sy }, 16, ff.Style {
+            fill_color: ff.Color.Yellow, stroke_color: ff.Color.None, stroke_width: 0,
+        })
+    }
+
+    loop (i: u32 = 0u32) {
+        if i >= 3u32 { break }
+        let h = HILL_BOUNDS[i]
+        if cam_intersects(s, h) {
+            ff.draw_ellipse(ff.Point { x: h.point.x - cp.x, y: h.point.y - cp.y }, h.size, ff.Style {
+                fill_color: ff.Color.DarkGray, stroke_color: ff.Color.None, stroke_width: 0,
+            })
+        }
+        continue(i + 1u32)
+    }
+
+    if HORIZON - cp.y < ff.HEIGHT {
+        ff.draw_rect(ff.Point { x: -cp.x, y: HORIZON - cp.y },
+            ff.Size { width: SPACE.size.width, height: ff.HEIGHT - HORIZON }, ff.Style {
+                fill_color: ff.Color.Gray, stroke_color: ff.Color.None, stroke_width: 0,
+            })
+        ff.draw_line(ff.Point { x: -cp.x, y: HORIZON - cp.y },
+            ff.Point { x: SPACE.size.width - cp.x, y: HORIZON - cp.y },
+            ff.LineStyle { color: ff.Color.Black, width: 1 })
+    }
+}
+
+fn render_world(s: State, show_player: bool) needs { vex.Env, StateMem, std.Unsafe } {
+    render_stars(s)
+    render_sun_and_hills(s)
+    render_walls(s)
+    loop (i: u32 = 0u32) {
+        if i >= s.ghost_count { break }
+        grave_render(s, i, s.ghosts[i].color)
+        continue(i + 1u32)
+    }
+    burial_render(s)
+    if s.cheats.follow_lines {
+        loop (i: u32 = 0u32) {
+            if i >= s.ghost_count { break }
+            ghost_draw_line(s, i)
+            continue(i + 1u32)
+        }
+    }
+    loop (i: u32 = 0u32) {
+        if i >= s.ghost_count { break }
+        ghost_render(s, i)
+        continue(i + 1u32)
+    }
+    if show_player { player_render(s) }
+}
+
+fn render_hud(s: State) needs { vex.Env, StateMem, std.Unsafe } {
+    let souls = cat(push_u64("SOULS ", filled_graves(s).to_u64()), "/")
+    draw_str(push_u64(souls, s.ghost_count.to_u64()), 4, 12, ff.Color.White)
+
+    let secs = (s.remaining_ms + 999u64) / 1000u64
+    let timer = push_padded2(cat(push_u64("", secs / 60u64), ":"), secs % 60u64)
+    draw_str(timer, ff.WIDTH - timer.len().to_i32() * 8 - 4, 12, ff.Color.White)
+
+    let night = push_u64("NIGHT ", s.level.to_u64())
+    draw_str(night, ff.WIDTH - night.len().to_i32() * 8 - 4, 24, ff.Color.LightGray)
+}
+
+// ---- Cart exports -----------------------------------------------------------
+
+pub fn boot_impl() needs { vex.Env, StateMem, std.Unsafe } {
+    vex.title(c"Boo!")
+    let s = empty_state()
+    apply(mut s, 0u32)
+    loop (i: u32 = 0u32) {
+        if i >= NUM_STARS { break }
+        s.stars[i] = Star { pos: random_pos(mut s, SPACE), color: random_star_color(mut s) }
+        continue(i + 1u32)
+    }
+    save_state(s)
+}
+
+pub fn update_impl() needs { vex.Env, StateMem, std.Unsafe } {
+    let s = load_state()
+    state_update(mut s)
+    state_render(s)
+    save_state(s)
+}
+
+pub fn cheat_impl(cmd: i32, val: i32) -> i32 needs { StateMem, std.Unsafe } {
+    if val != 42 { return -1 }
+    let s = load_state()
+    if cmd == 1 {
+        s.cheats.follow_lines = !s.cheats.follow_lines
+        save_state(s)
+        return 0
+    }
+    if cmd == 2 {
+        s.cheats.state_name = !s.cheats.state_name
+        save_state(s)
+        return 0
+    }
+    if cmd == 3 {
+        s.cheats.state_flip = true
+        save_state(s)
+        return 0
+    }
+    if cmd == 4 {
+        s.cheats.jump_to_game = true
+        save_state(s)
+        return 0
+    }
+    -1
+}

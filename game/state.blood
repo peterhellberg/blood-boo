@@ -1,0 +1,283 @@
+/// All mutable game state, shared between `boot()` and `update()` through a
+/// static C buffer, plus the NUL-terminated text scratch used for HUD strings.
+namespace boo
+
+pub const CLEAR_FRAMES: u32 = 120
+pub const BOARD_SCORE: i32 = 1
+pub const NUM_STARS: u32 = 32
+pub const NUM_GHOSTS_MAX: u32 = 8
+pub const MAX_WALLS: u32 = 172 // (12-1)*8 + 12*(8-1)
+pub const MAZE_COLS: u32 = 12
+pub const MAZE_ROWS: u32 = 8
+pub const CELL: i32 = 60
+pub const WALL_THICKNESS: i32 = 10
+pub const BRAID_PERCENT: u32 = 25
+pub const GRAVE_W: i32 = 14
+pub const GRAVE_H: i32 = 18
+pub const DT: f32 = 1.0 / 60.0
+
+pub const StateKind.Menu: i32 = 0
+pub const StateKind.Init: i32 = 1
+pub const StateKind.Game: i32 = 2
+pub const StateKind.Clear: i32 = 3
+pub const StateKind.Over: i32 = 4
+
+pub const GhostState.Wander: i32 = 0
+pub const GhostState.Follow: i32 = 1
+pub const GhostState.Buried: i32 = 2
+
+pub const BADGE_GRAVEDIGGER: i32 = 1
+pub const BADGE_GHOSTBUSTER: i32 = 2
+pub const BADGE_SHEPHERD: i32 = 3
+
+pub const SPACE: ff.Rect = ff.Rect { point: ff.Point { x: 0, y: 0 }, size: ff.Size { width: MAZE_COLS.to_i32() * CELL, height: MAZE_ROWS.to_i32() * CELL } }
+pub const START: ff.Point = ff.Point {
+    x: CELL * (MAZE_COLS / 2).to_i32() + CELL / 2,
+    y: CELL * (MAZE_ROWS / 2).to_i32() + CELL / 2,
+}
+pub const HORIZON: i32 = SPACE.size.height - 10
+pub const SUN_REACH: i32 = 56
+pub const SCENE_TOP: i32 = HORIZON - 72 - SUN_REACH
+
+pub const GHOST_COLORS: [i32; 8] = [
+    ff.Color.White, ff.Color.Red, ff.Color.Yellow, ff.Color.LightGreen,
+    ff.Color.Blue, ff.Color.Purple, ff.Color.DarkGray, ff.Color.LightBlue,
+]
+
+pub const HILL_BOUNDS: [ff.Rect; 3] = [
+    ff.Rect { point: ff.Point { x: -186, y: HORIZON - 12 }, size: ff.Size { width: 384, height: 36 } },
+    ff.Rect { point: ff.Point { x: 108, y: HORIZON - 18 }, size: ff.Size { width: 504, height: 44 } },
+    ff.Rect { point: ff.Point { x: 444, y: HORIZON - 12 }, size: ff.Size { width: 360, height: 34 } },
+]
+
+@repr(C) @derive(Copy)
+pub struct Star {
+    pos: ff.Point
+    color: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct Grave {
+    pos: ff.Point
+    filled: bool
+    ghost_color: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct Ghost {
+    pos: ff.Point
+    vx: f32
+    vy: f32
+    dx: f32
+    dy: f32
+    state: i32
+    color: i32
+    wander_frames: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct Player {
+    pos: ff.Point
+    vx: f32
+    vy: f32
+    vel_x: f32
+    vel_y: f32
+    r: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Particle {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    life: f32
+    max_life: f32
+    color: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct Popup {
+    x: f32
+    y: f32
+    life: f32
+    points: i32
+    color: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct Cheats {
+    follow_lines: bool
+    state_name: bool
+    state_flip: bool
+    jump_to_game: bool
+}
+
+@repr(C) @derive(Copy)
+pub struct State {
+    kind: i32
+    menu_blink: bool
+    frame: u32
+    ff_frame: u64
+    dawn_step: u32
+    rng_state: u32
+    level: u32
+    started_at: u64
+    level_ms: u64
+    remaining_ms: u64
+    run_score: i32
+    clear_bonus: i32
+    clear_frames: u32
+    ghost_count: u32
+    wall_count: u32
+    particle_count: u32
+    popup_count: u32
+    best_level: u32
+    best_score: i32
+    best_total_buried: u32
+    best_time_s: u32
+    follow_gate_ms: u64
+    pad: ff.Pad
+    btn: ff.Buttons
+    old: ff.Buttons
+    cam: ff.Rect
+    player: Player
+    cheats: Cheats
+    stars: [Star; 32]
+    graves: [Grave; 8]
+    ghosts: [Ghost; 8]
+    walls: [ff.Rect; 172]
+    particles: [Particle; 16]
+    popups: [Popup; 8]
+}
+
+pub extern service StateMem {
+    fn state_addr() -> u32 = "boo_state_addr"
+    fn text_mut_addr() -> u32 = "boo_text_mut_addr"
+    fn text_cstr() -> std.ffi.CStr = "boo_text_cstr"
+}
+
+pub fn empty_state() -> State {
+    State {
+        kind: StateKind.Menu,
+        menu_blink: false,
+        frame: 0,
+        ff_frame: 0,
+        dawn_step: 0,
+        rng_state: 0x1234_5678u32,
+        level: 1,
+        started_at: 0,
+        level_ms: 0,
+        remaining_ms: 0,
+        run_score: 0,
+        clear_bonus: 0,
+        clear_frames: 0,
+        ghost_count: 0,
+        wall_count: 0,
+        particle_count: 0,
+        popup_count: 0,
+        best_level: 1,
+        best_score: 0,
+        best_total_buried: 0,
+        best_time_s: 0,
+        follow_gate_ms: 0,
+        pad: ff.Pad { x: 0, y: 0 },
+        btn: ff.Buttons { s: false, e: false, w: false, n: false, menu: false },
+        old: ff.Buttons { s: false, e: false, w: false, n: false, menu: false },
+        cam: ff.Rect { point: ff.Point { x: 0, y: 0 }, size: ff.Size { width: ff.WIDTH, height: ff.HEIGHT } },
+        player: Player { pos: START, vx: 0.0, vy: 0.0, vel_x: 0.01, vel_y: 0.01, r: 0.0 },
+        cheats: Cheats { follow_lines: false, state_name: false, state_flip: false, jump_to_game: false },
+        stars: stars_default(),
+        graves: graves_default(),
+        ghosts: ghosts_default(),
+        walls: walls_default(),
+        particles: particles_default(),
+        popups: popups_default(),
+    }
+}
+
+priv fn stars_default() -> [Star; 32] { [Star { pos: ff.Point { x: 0, y: 0 }, color: ff.Color.White }; 32] }
+priv fn graves_default() -> [Grave; 8] { [Grave { pos: ff.Point { x: 0, y: 0 }, filled: false, ghost_color: ff.Color.White }; 8] }
+priv fn ghosts_default() -> [Ghost; 8] { [Ghost { pos: ff.Point { x: 0, y: 0 }, vx: 0.0, vy: 0.0, dx: 0.0, dy: 0.0, state: GhostState.Wander, color: ff.Color.White, wander_frames: 0 }; 8] }
+priv fn walls_default() -> [ff.Rect; 172] { [ff.Rect { point: ff.Point { x: 0, y: 0 }, size: ff.Size { width: 0, height: 0 } }; 172] }
+priv fn particles_default() -> [Particle; 16] { [Particle { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0, max_life: 0.0, color: 0 }; 16] }
+priv fn popups_default() -> [Popup; 8] { [Popup { x: 0.0, y: 0.0, life: 0.0, points: 0, color: 0 }; 8] }
+
+pub fn load_state() -> State needs { StateMem, std.Unsafe } {
+    std.ffi.MutPtr.read(std.ffi.MutPtr.from_raw<State>(StateMem.state_addr().to_u64()))
+}
+
+pub fn save_state(s: State) needs { StateMem, std.Unsafe } {
+    std.ffi.MutPtr.write(std.ffi.MutPtr.from_raw<State>(StateMem.state_addr().to_u64()), s)
+}
+
+/// Copy `s` into the static NUL-terminated text scratch and return its CStr.
+pub fn put_text(s: str) -> std.ffi.CStr needs { StateMem, std.Unsafe } {
+    let bytes: [u8] = s
+    let base = std.ffi.MutPtr.from_raw<u8>(StateMem.text_mut_addr().to_u64())
+    let n = std.num.min(bytes.len, 127u64)
+    loop (i: u64 = 0) {
+        if i >= n { break }
+        std.ffi.MutPtr.write_at(base, i, bytes[i.to_u32()])
+        continue(i + 1)
+    }
+    std.ffi.MutPtr.write_at(base, n, 0u8)
+    StateMem.text_cstr()
+}
+
+pub fn draw_str(s: str, x: i32, y: i32, color: i32) needs { vex.Env, StateMem, std.Unsafe } {
+    ff.draw_text(put_text(s), x, y, color)
+}
+
+pub fn cat(s: str, tail: str) -> str {
+    let out = s.clone()
+    std.text.push(mut out, tail)
+    out.clone()
+}
+
+pub fn push_u64(s: str, n: u64) -> str {
+    let out = s.clone()
+    let _ = std.text.push_u64(mut out, n)
+    out.clone()
+}
+
+pub fn push_i64(s: str, n: i64) -> str {
+    let out = s.clone()
+    let _ = std.text.push_i64(mut out, n)
+    out.clone()
+}
+
+/// Append `n` as two digits (zero-padded), for `M:SS` timers.
+pub fn push_padded2(s: str, n: u64) -> str {
+    let out = if n < 10u64 { push_u64(s, 0u64) } else { s.clone() }
+    push_u64(out, n)
+}
+
+/// Microsecond clock advanced one frame at 60 Hz (as in the Zig ff layer).
+pub fn get_time(s: State) -> u64 { s.ff_frame * 1_000_000u64 / 60u64 }
+
+pub fn tick(mut s: State) {
+    s.frame += 1u32
+    s.ff_frame += 1u64
+}
+
+pub fn level_ms(level: u32) -> u64 {
+    if level <= 1u32 { return 90_000u64 }
+    90_000u64 - std.num.min(level - 1u32, 9u32).to_u64() * 5_000u64
+}
+
+pub fn ghost_count(level: u32) -> u32 { std.num.min(3u32 + level, NUM_GHOSTS_MAX) }
+
+pub fn update_remaining(mut s: State) {
+    let end = s.started_at + s.level_ms * 1000u64
+    let now = get_time(s)
+    s.remaining_ms = if now >= end { 0u64 } else { (end - now) / 1000u64 }
+}
+
+pub fn dawn_progress(s: State) -> f32 {
+    if s.level_ms == 0u64 { return 1.0 }
+    let p = 1.0 - s.remaining_ms.to_f32() / s.level_ms.to_f32()
+    std.f32.clamp(p, 0.0, 1.0)
+}
+
+pub fn dawn_step(s: State) -> u32 { std.num.min((dawn_progress(s) * 6.0).to_u32(), 5u32) }

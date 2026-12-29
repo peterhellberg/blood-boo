@@ -1,0 +1,335 @@
+/// Camera, maze generation, world geometry, best scores and run transitions.
+namespace boo
+
+pub fn cam_center(mut s: State, point: ff.Point) {
+    let half = ff.Point { x: ff.WIDTH / 2, y: ff.HEIGHT / 2 }
+    s.cam.point = ff.p_sub(point, half)
+}
+
+pub fn cam_clamp(mut s: State) {
+    let max_x = SPACE.point.x + SPACE.size.width - ff.WIDTH
+    let max_y = SPACE.point.y + SPACE.size.height - ff.HEIGHT
+    s.cam.point.x = std.num.max(SPACE.point.x, std.num.min(s.cam.point.x, max_x))
+    s.cam.point.y = std.num.max(SPACE.point.y, std.num.min(s.cam.point.y, max_y))
+}
+
+pub fn cam_screen(s: State, point: ff.Point) -> ff.Point { ff.p_sub(point, s.cam.point) }
+
+pub fn cam_sees(s: State, point: ff.Point) -> bool {
+    let tl = s.cam.point
+    point.x >= tl.x && point.y >= tl.y &&
+        point.x < tl.x + ff.WIDTH && point.y < tl.y + ff.HEIGHT
+}
+
+pub fn cam_intersects(s: State, r: ff.Rect) -> bool {
+    let cr = s.cam.point.x + ff.WIDTH
+    let cb = s.cam.point.y + ff.HEIGHT
+    let rr = r.point.x + r.size.width
+    let rb = r.point.y + r.size.height
+    s.cam.point.x <= rr && cr >= r.point.x &&
+        s.cam.point.y <= rb && cb >= r.point.y
+}
+
+pub fn point_rect_dist_sq(p: ff.Point, r: ff.Rect) -> f32 {
+    let min = ff.r_min(r)
+    let max = ff.r_max(r)
+    let px = p.x.to_f32()
+    let py = p.y.to_f32()
+    let cx = std.f32.max(min.x.to_f32(), std.f32.min(px, max.x.to_f32()))
+    let cy = std.f32.max(min.y.to_f32(), std.f32.min(py, max.y.to_f32()))
+    let dx = px - cx
+    let dy = py - cy
+    dx * dx + dy * dy
+}
+
+/// True when a circle at `p` overlaps any wall. Ghosts ignore walls.
+pub fn hits_wall(s: State, p: ff.Point, radius: i32) -> bool {
+    let radius_sq = radius * radius
+    loop (i: u32 = 0) {
+        if i >= s.wall_count { break false }
+        let w = s.walls[i]
+        let min = ff.r_min(w)
+        let max = ff.r_max(w)
+        let cx = std.num.max(min.x, std.num.min(p.x, max.x))
+        let cy = std.num.max(min.y, std.num.min(p.y, max.y))
+        let dx = p.x - cx
+        let dy = p.y - cy
+        if dx * dx + dy * dy < radius_sq { break true }
+        continue(i + 1u32)
+    }
+}
+
+pub fn grave_spot_ok(s: State, p: ff.Point, i: u32, center: ff.Point) -> bool {
+    let cd = ff.p_sub(p, center)
+    if p_dot(cd) < 6400.0 { return false }
+    loop (k: u32 = 0) {
+        if k >= i { break true }
+        let d = ff.p_sub(p, s.graves[k].pos)
+        if p_dot(d) < 9216.0 { break false }
+        continue(k + 1u32)
+    }
+}
+
+priv fn p_dot(p: ff.Point) -> f32 {
+    let x = p.x.to_f32()
+    let y = p.y.to_f32()
+    x * x + y * y
+}
+
+pub fn start_run(mut s: State) {
+    s.level = 1u32
+    s.run_score = 0
+    s.kind = StateKind.Init
+}
+
+pub fn enter_clear(mut s: State) needs { vex.Env } {
+    let secs = ((s.remaining_ms + 999u64) / 1000u64).to_i32()
+    clear_sound()
+    s.clear_bonus = secs * 5
+    s.run_score += s.clear_bonus
+    let elapsed = std.num.min((s.level_ms - s.remaining_ms + 999u64) / 1000u64, 65535u64).to_u32()
+    if s.best_time_s == 0u32 || elapsed < s.best_time_s { s.best_time_s = elapsed }
+    s.best_level = std.num.max(s.best_level, s.level)
+    s.best_score = std.num.max(s.best_score, s.run_score)
+    s.clear_frames = CLEAR_FRAMES
+    s.kind = StateKind.Clear
+}
+
+pub fn enter_over(mut s: State) needs { vex.Env } {
+    apply(mut s, 5u32)
+    s.best_level = std.num.max(s.best_level, s.level)
+    s.best_score = std.num.max(s.best_score, s.run_score)
+    dawn_sound()
+    s.kind = StateKind.Over
+}
+
+pub fn init_level(mut s: State) needs { vex.Env } {
+    s.player = Player {
+        pos: START, vx: START.x.to_f32(), vy: START.y.to_f32(),
+        vel_x: 0.01, vel_y: 0.01, r: 0.0,
+    }
+    cam_center(mut s, s.player.pos)
+    cam_clamp(mut s)
+
+    s.ghost_count = ghost_count(s.level)
+    generate(mut s)
+    apply(mut s, 0u32)
+
+    s.started_at = get_time(s)
+    s.level_ms = level_ms(s.level)
+    s.remaining_ms = s.level_ms
+    s.kind = StateKind.Game
+}
+
+pub fn generate(mut s: State) {
+    // Same layout every time a night is attempted.
+    set_seed(mut s, 0xB00u32 + s.level)
+    let margin: i32 = 48
+    let inner = ff.Rect {
+        point: ff.Point { x: margin, y: margin },
+        size: ff.Size { width: SPACE.size.width - margin * 2, height: SPACE.size.height - margin * 2 },
+    }
+    let offset = ff.Point { x: margin, y: margin }
+    loop (i: u32 = 0) {
+        if i >= s.ghost_count { break }
+        let p = loop (tries: u32 = 0, cand: ff.Point = ff.p_add(random_pos(mut s, inner), offset)) {
+            if tries >= 200u32 || grave_spot_ok(s, cand, i, START) { break cand }
+            continue(tries + 1u32, ff.p_add(random_pos(mut s, inner), offset))
+        }
+        s.graves[i] = Grave { pos: p, filled: false, ghost_color: ff.Color.White }
+        let pos = spawn_pos(mut s, p)
+        s.ghosts[i] = Ghost {
+            pos, vx: pos.x.to_f32(), vy: pos.y.to_f32(), dx: 0.0, dy: 0.0,
+            state: GhostState.Wander, color: GHOST_COLORS[i], wander_frames: 0u32,
+        }
+        continue(i + 1u32)
+    }
+    generate_walls(mut s)
+}
+
+priv fn spawn_pos(mut s: State, grave: ff.Point) -> ff.Point {
+    let player = s.player.pos
+    loop (tries: u32 = 0, p: ff.Point = player) {
+        if tries >= 100u32 { break p }
+        let angle = random_mod(mut s, 360u32).to_f32() * ff.PI / 180.0
+        let dist = (130u32 + random_mod(mut s, 90u32)).to_f32()
+        let raw = ff.p_add(player, ff.Point {
+            x: (std.f32.cos(angle) * dist).to_i32(),
+            y: (std.f32.sin(angle) * dist).to_i32(),
+        })
+        let next = ff.Point {
+            x: std.num.max(20, std.num.min(raw.x, SPACE.size.width - 20)),
+            y: std.num.max(20, std.num.min(raw.y, SPACE.size.height - 20)),
+        }
+        if !cam_sees(s, next) && ff.p_len(ff.p_sub(next, grave)) >= 120.0 { break next }
+        continue(tries + 1u32, next)
+    }
+}
+
+/// Randomized DFS carves a perfect maze, then braiding removes some walls
+/// so it has loops instead of dead ends.
+pub fn generate_walls(mut s: State) {
+    s.wall_count = 0u32
+    let cols = MAZE_COLS
+    let rows = MAZE_ROWS
+    let v_wall = [1u8; 96]
+    let h_wall = [1u8; 96]
+    let visited = [0u8; 96]
+    let stack = [0u32; 96]
+    let next = [0u32; 4]
+
+    visited[0] = 1u8
+    stack[0] = 0u32
+    loop (sp: u32 = 1u32) {
+        if sp == 0u32 { break }
+        let cur = stack[sp - 1u32]
+        let cx = cur % cols
+        let cy = cur / cols
+        let n: u32 = 0u32
+        if cx > 0u32 && visited[cur - 1u32] == 0u8 {
+            next[n] = cur - 1u32
+            n += 1u32
+        }
+        if cx + 1u32 < cols && visited[cur + 1u32] == 0u8 {
+            next[n] = cur + 1u32
+            n += 1u32
+        }
+        if cy > 0u32 && visited[cur - cols] == 0u8 {
+            next[n] = cur - cols
+            n += 1u32
+        }
+        if cy + 1u32 < rows && visited[cur + cols] == 0u8 {
+            next[n] = cur + cols
+            n += 1u32
+        }
+        if n == 0u32 { continue(sp - 1u32) }
+        let pick = next[random_mod(mut s, n)]
+        let px = pick % cols
+        if px == cx {
+            h_wall[cx * rows + std.num.min(cy, pick / cols)] = 0u8
+        } else {
+            v_wall[std.num.min(cx, px) * rows + cy] = 0u8
+        }
+        visited[pick] = 1u8
+        stack[sp] = pick
+        continue(sp + 1u32)
+    }
+
+    loop (c: u32 = 0u32) {
+        if c >= cols - 1u32 { break }
+        loop (r: u32 = 0u32) {
+            if r >= rows { break }
+            if v_wall[c * rows + r] == 1u8 && random_mod(mut s, 100u32) >= BRAID_PERCENT {
+                add_wall(mut s, ff.Rect {
+                    point: ff.Point { x: (c + 1u32).to_i32() * CELL - WALL_THICKNESS / 2, y: r.to_i32() * CELL },
+                    size: ff.Size { width: WALL_THICKNESS, height: CELL },
+                })
+            }
+            continue(r + 1u32)
+        }
+        continue(c + 1u32)
+    }
+
+    loop (c: u32 = 0u32) {
+        if c >= cols { break }
+        loop (r: u32 = 0u32) {
+            if r >= rows - 1u32 { break }
+            if h_wall[c * rows + r] == 1u8 && random_mod(mut s, 100u32) >= BRAID_PERCENT {
+                add_wall(mut s, ff.Rect {
+                    point: ff.Point { x: c.to_i32() * CELL, y: (r + 1u32).to_i32() * CELL - WALL_THICKNESS / 2 },
+                    size: ff.Size { width: CELL, height: WALL_THICKNESS },
+                })
+            }
+            continue(r + 1u32)
+        }
+        continue(c + 1u32)
+    }
+}
+
+pub fn add_wall(mut s: State, r: ff.Rect) {
+    if s.wall_count >= MAX_WALLS { return }
+    loop (i: u32 = 0u32) {
+        if i >= s.ghost_count { break }
+        if point_rect_dist_sq(s.graves[i].pos, r) < 1024.0 { return }
+        continue(i + 1u32)
+    }
+    s.walls[s.wall_count] = r
+    s.wall_count += 1u32
+}
+
+pub fn separate_ghosts(mut s: State) {
+    let min = 18.0
+    let min_sq = min * min
+    loop (i: u32 = 0) {
+        if i >= s.ghost_count { break }
+        if s.ghosts[i].state == GhostState.Buried { continue(i + 1u32) }
+        loop (j: u32 = i + 1u32) {
+            if j >= s.ghost_count { break }
+            if s.ghosts[j].state == GhostState.Buried { continue(j + 1u32) }
+            let dx = s.ghosts[j].vx - s.ghosts[i].vx
+            let dy = s.ghosts[j].vy - s.ghosts[i].vy
+            let dist_sq = dx * dx + dy * dy
+            if dist_sq > 0.0 && dist_sq < min_sq {
+                let inv_dist = 1.0 / std.f32.sqrt(dist_sq)
+                let push = (min - dist_sq * inv_dist) * 0.5
+                let cx = dx * push * inv_dist
+                let cy = dy * push * inv_dist
+                s.ghosts[i].vx -= cx
+                s.ghosts[i].vy -= cy
+                s.ghosts[j].vx += cx
+                s.ghosts[j].vy += cy
+                ghost_clamp(mut s, i)
+                ghost_clamp(mut s, j)
+            }
+            continue(j + 1u32)
+        }
+        continue(i + 1u32)
+    }
+}
+
+pub fn ghost_clamp(mut s: State, i: u32) {
+    let g = s.ghosts[i]
+    g.vx = std.f32.max(0.0, std.f32.min(g.vx, SPACE.size.width.to_f32()))
+    g.vy = std.f32.max(0.0, std.f32.min(g.vy, SPACE.size.height.to_f32()))
+    g.pos = ff.from_vec(g.vx, g.vy)
+    s.ghosts[i] = g
+}
+
+pub fn bury_ghosts(mut s: State) needs { vex.Env } {
+    let radius_sq = 24.0 * 24.0
+    loop (i: u32 = 0) {
+        if i >= s.ghost_count { break }
+        let g = s.ghosts[i]
+        let grave = s.graves[i]
+        if g.state == GhostState.Follow && !grave.filled {
+            let d = ff.p_sub(g.pos, grave.pos)
+            let dx = d.x.to_f32()
+            let dy = d.y.to_f32()
+            if dx * dx + dy * dy < radius_sq {
+                s.ghosts[i].state = GhostState.Buried
+                burial_sound()
+                s.graves[i].ghost_color = g.color
+                s.graves[i].filled = true
+                burial_effect(mut s, grave.pos, 100, g.color)
+                s.run_score += 100
+                s.best_total_buried += 1u32
+            }
+        }
+        continue(i + 1u32)
+    }
+}
+
+pub fn all_buried(s: State) -> bool {
+    loop (i: u32 = 0) {
+        if i >= s.ghost_count { break true }
+        if !s.graves[i].filled { break false }
+        continue(i + 1u32)
+    }
+}
+
+pub fn filled_graves(s: State) -> u32 {
+    loop (i: u32 = 0, n: u32 = 0u32) {
+        if i >= s.ghost_count { break n }
+        continue(i + 1u32, if s.graves[i].filled { n + 1u32 } else { n })
+    }
+}
